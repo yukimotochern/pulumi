@@ -169,8 +169,9 @@ func (g *testRegEvent) Done(result *RegisterResult) {
 	g.result = result
 }
 
-func (g *testRegEvent) Extension() *apitype.Extension      { return g.extension }
-func (g *testRegEvent) ExtensionRef() apitype.ExtensionRef { return g.extensionRef }
+func (g *testRegEvent) Extension() *apitype.Extension             { return g.extension }
+func (g *testRegEvent) ExtensionRef() apitype.ExtensionRef        { return g.extensionRef }
+func (g *testRegEvent) StateMigrations() []StateMigrationFunction { return nil }
 
 func fixedProgram(steps []RegisterResourceEvent) deploytest.ProgramFunc {
 	return func(_ plugin.RunInfo, resmon *deploytest.ResourceMonitor) error {
@@ -2817,6 +2818,33 @@ func TestGetDeploymentInfo(t *testing.T) {
 	assert.Contains(t, features, pulumirpc.ResourceMonitorFeature_RESOURCE_MONITOR_FEATURE_INVOKE_DEPENDS_ON)
 }
 
+func TestStateMigrationFeatureSupport(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		supported bool
+	}{
+		{name: "supported", supported: true},
+		{name: "unsupported", supported: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rm := &resmon{opts: EvalSourceOptions{SupportsStateMigrations: tt.supported}}
+			info, err := rm.GetDeploymentInfo(t.Context(), &emptypb.Empty{})
+			require.NoError(t, err)
+			if tt.supported {
+				assert.Contains(t, info.SupportedFeatures,
+					pulumirpc.ResourceMonitorFeature_RESOURCE_MONITOR_FEATURE_STATE_MIGRATIONS)
+			} else {
+				assert.NotContains(t, info.SupportedFeatures,
+					pulumirpc.ResourceMonitorFeature_RESOURCE_MONITOR_FEATURE_STATE_MIGRATIONS)
+			}
+		})
+	}
+}
+
 func TestSourceEvalServeOptions(t *testing.T) {
 	t.Parallel()
 	require.Len(
@@ -3579,6 +3607,17 @@ func TestReadResource(t *testing.T) {
 
 func TestRegisterResource(t *testing.T) {
 	t.Parallel()
+	t.Run("rejects state migrations when unsupported", func(t *testing.T) {
+		t.Parallel()
+
+		rm := &resmon{}
+		_, err := rm.RegisterResource(t.Context(), &pulumirpc.RegisterResourceRequest{
+			StateMigrations: []*pulumirpc.Callback{{}},
+		})
+		require.Error(t, err)
+		assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+		assert.ErrorContains(t, err, "state migrations are not supported by this deployment")
+	})
 	t.Run("gracefully handle cancellation", func(t *testing.T) {
 		t.Parallel()
 		t.Run("resource monitor shut down while sending resource registration", func(t *testing.T) {
