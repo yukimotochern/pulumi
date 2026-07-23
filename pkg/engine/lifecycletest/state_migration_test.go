@@ -296,6 +296,31 @@ func TestStateMigrationRenameChild(t *testing.T) {
 	assert.Contains(t, snapURNs(snap), childBURN)
 }
 
+// TestStateMigrationRenameChildWithParallelDiff exercises the migration lifecycle through the asynchronous diff
+// path. The executor-level fence test controls the exact migration/continuation ordering; this test verifies the
+// resulting resource operations and snapshot through the full engine lifecycle.
+func TestStateMigrationRenameChildWithParallelDiff(t *testing.T) {
+	t.Parallel()
+
+	env := newStateMigrationEnv(t)
+	env.plan.Options.ParallelDiff = true
+	env.plan.Options.Parallel = 2
+
+	snap, err := runUpdate(t, env.plan, nil, nil)
+	require.NoError(t, err)
+
+	env.childName = "childB"
+	env.migrations = func(t *testing.T, callbacks *deploytest.CallbackServer) []*pulumirpc.Callback {
+		return []*pulumirpc.Callback{renameMigration(t, callbacks, "childA", "childB")}
+	}
+
+	snap, err = runUpdate(t, env.plan, snap,
+		validateOps(t, map[display.StepOp]int{deploy.OpSame: 3}))
+	require.NoError(t, err)
+	assert.Contains(t, snapURNs(snap), childBURN)
+	assert.NotContains(t, snapURNs(snap), childAURN)
+}
+
 // TestStateMigrationProtectedRename tests that protection follows state through an explicit successor. The old
 // resource continues through the successor, so protection does not need to be cleared first.
 func TestStateMigrationProtectedRename(t *testing.T) {
