@@ -329,7 +329,6 @@ def _invoke(
         )
         if invoke_depends_on is not None:
             req.dependsOn.extend(invoke_depends_on)
-            req.acceptsUnknowns = True
 
         def do_invoke():
             try:
