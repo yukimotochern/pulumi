@@ -810,7 +810,6 @@ func (ctx *Context) invokePackageRawWithDeps(
 		AcceptsByteString: true,
 		PackageRef:        packageRef,
 		DependsOn:         dependsOnURNs,
-		AcceptsUnknowns:   dependsOn != nil,
 	})
 	if err != nil {
 		logging.V(9).Infof("Invoke(%s, ...): error: %v", tok, err)
